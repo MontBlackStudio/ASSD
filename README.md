@@ -38,13 +38,13 @@ Generate with placeholder:
 uv run assd generate "Sector 212 pirate transmission, 162 bpm, dark jungle drums, submerged acid bass" --variants 3 --render --analyze --engine placeholder
 ```
 
-Try real SuperDirt engine:
+Generate a real SuperDirt smoke WAV:
 
 ```bash
-uv run assd generate "Sector 212 pirate transmission, 162 bpm, dark jungle drums, submerged acid bass" --variants 1 --render --engine superdirt
+uv run assd superdirt-smoke /tmp/assd-smoke.wav --seconds 6
 ```
 
-Current machine status: SuperCollider is not installed yet, so `superdirt` correctly fails with missing `sclang`/`scsynth`.
+This boots JACK dummy if needed, starts SuperDirt, sends minimal OSC events, records a real WAV, analyzes it, and cleans up processes.
 
 Setup docs:
 
@@ -65,6 +65,7 @@ Implemented:
 - Deterministic Strudel candidate generator
 - Placeholder render engine
 - SuperDirt render engine boundary/doctor
+- Real SuperDirt smoke render: Python -> OSC -> SuperDirt -> WAV
 - Audio analysis with librosa/pyloudnorm
 - Rating and corpus feedback
 - Tests

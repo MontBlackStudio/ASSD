@@ -13,6 +13,7 @@ from assd.generation.strudel_generator import generate_candidate, validate_code
 from assd.render.base import RenderPrerequisiteError
 from assd.render.placeholder_engine import PlaceholderRenderEngine
 from assd.render.superdirt import SuperDirtRenderEngine
+from assd.render.smoke import SuperDirtSmokeError, run_superdirt_smoke
 from assd.analysis.metrics import write_analysis
 
 app = typer.Typer(help="ASSD local loop/sample machine")
@@ -78,6 +79,29 @@ def render_doctor():
     """Report local render prerequisites without mutating anything."""
     report = SuperDirtRenderEngine().version_report()
     typer.echo(json.dumps(report, indent=2))
+
+@app.command("superdirt-smoke")
+def superdirt_smoke(
+    out: Path,
+    seconds: float = 6.0,
+    analyze: bool = True,
+):
+    """Create a real WAV by booting SuperDirt, sending OSC events, and recording SC output."""
+    try:
+        result = run_superdirt_smoke(out, seconds=seconds)
+    except SuperDirtSmokeError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    payload = {
+        "wav_path": str(result.wav_path),
+        "duration_seconds": result.duration_seconds,
+        "jack_started": result.jack_started,
+        "bytes": result.wav_path.stat().st_size,
+    }
+    if analyze:
+        apath = write_analysis(result.wav_path)
+        payload["analysis_path"] = str(apath)
+        payload["analysis"] = json.loads(apath.read_text())
+    typer.echo(json.dumps(payload, indent=2))
 
 @app.command()
 def generate(
