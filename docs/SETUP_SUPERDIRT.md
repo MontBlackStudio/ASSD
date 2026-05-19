@@ -71,7 +71,26 @@ scsynth -v
 
 ## Install SuperDirt
 
-Start `sclang` and run:
+ASSD includes a non-interactive install script:
+
+```bash
+cd /home/chris/ASSD
+sclang scripts/install_superdirt.scd
+```
+
+Verify the class is visible:
+
+```bash
+sclang scripts/check_superdirt.scd
+```
+
+Expected:
+
+```text
+ASSD: SuperDirt class exists
+```
+
+Manual equivalent: start `sclang` and run:
 
 ```supercollider
 Quarks.checkForUpdates({Quarks.install("SuperDirt", "v1.7.5"); thisProcess.recompile})
@@ -87,14 +106,22 @@ thisProcess.recompile;
 Then test boot with the scaffold template:
 
 ```bash
-sclang /home/chris/ASSD/assd/render/sc_templates/render_loop.scd
+./scripts/test_superdirt_boot.sh
 ```
 
 Expected logs should include:
 
 ```text
-ASSD: server booted
-ASSD: SuperDirt started on port 57120
+ASSD_BOOT_TEST: server booted
+ASSD_BOOT_TEST: SuperDirt started on port 57120
+ASSD_BOOT_TEST: exiting
+```
+
+For a long-lived manual SuperDirt process, run:
+
+```bash
+jackd -d dummy -r 48000 -p 1024
+sclang /home/chris/ASSD/assd/render/sc_templates/render_loop.scd
 ```
 
 ## Next implementation target
