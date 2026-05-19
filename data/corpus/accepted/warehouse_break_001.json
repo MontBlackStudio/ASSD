@@ -1,0 +1,11 @@
+{
+  "id": "accepted_warehouse_break_001",
+  "tier": "accepted",
+  "family": ["dark_jungle", "dark_techno"],
+  "bpm_range": [150, 168],
+  "tags": ["warehouse", "dense_breaks", "machine_funk", "low_mid", "industrial"],
+  "anti_tags": ["happy_rave", "supersaw"],
+  "intent_features": {"drums.break_density": 0.82, "bass.sub_focus": 0.75, "acid.presence": 0.35, "spectral_target.brightness": 0.35},
+  "strudel_code": "setcps(160/60/4)\nstack(s(\"breaks125*12\").gain(.75), s(\"bd ~ bd ~\").gain(.7))",
+  "notes": "Warehouse break chassis, less acid, useful for few-shot structure."
+}

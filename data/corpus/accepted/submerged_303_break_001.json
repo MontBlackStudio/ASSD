@@ -1,0 +1,11 @@
+{
+  "id": "accepted_submerged_303_break_001",
+  "tier": "accepted",
+  "family": ["dark_jungle", "acid_techno"],
+  "bpm_range": [156, 172],
+  "tags": ["303", "amen", "submerged", "short_decay", "pirate_transmission"],
+  "anti_tags": ["cartoon_303", "bright_lead"],
+  "intent_features": {"drums.break_density": 0.86, "bass.sub_focus": 0.82, "acid.presence": 0.62, "spectral_target.brightness": 0.4},
+  "strudel_code": "setcps(164/60/4)\nstack(s(\"amen*14\").gain(.78), note(\"<0 12 7 3>\").s(\"sawtooth\").lpf(650).gain(.45))",
+  "notes": "Closer to Acid 024: break forward, acid as buried signal."
+}

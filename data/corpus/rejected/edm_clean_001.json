@@ -1,0 +1,11 @@
+{
+  "id": "rejected_edm_clean_001",
+  "tier": "anti-pattern",
+  "family": ["edm", "festival"],
+  "bpm_range": [126, 132],
+  "tags": ["festival", "clean EDM drop", "uplifting melody", "big room claps"],
+  "anti_tags": ["dark_jungle", "submerged", "industrial"],
+  "intent_features": {"drums.break_density": 0.2, "bass.sub_focus": 0.3, "acid.presence": 0.2, "spectral_target.brightness": 0.9},
+  "strudel_code": "stack(s(\"bd clap bd clap\"), note(\"<0 4 7 12>\").s(\"supersaw\"))",
+  "notes": "Reject this shape: clean festival contour, too bright, too obvious."
+}

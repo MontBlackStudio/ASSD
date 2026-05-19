@@ -1,0 +1,11 @@
+{
+  "id": "canonical_dark_jungle_amen_001",
+  "tier": "canonical",
+  "family": ["dark_jungle", "acid_techno"],
+  "bpm_range": [155, 170],
+  "tags": ["amen", "dense_breaks", "submerged", "industrial", "sub", "distorted"],
+  "anti_tags": ["festival", "edm_clean", "happy_rave"],
+  "intent_features": {"drums.break_density": 0.9, "bass.sub_focus": 0.85, "acid.presence": 0.6, "spectral_target.brightness": 0.42},
+  "strudel_code": "setcps(162/60/4)\nstack(s(\"amen*16\").gain(.8), note(\"<0 0 3 0>\").s(\"sawtooth\").octave(2).lpf(180))",
+  "notes": "Dense amen, buried sub, no clean EDM contour."
+}

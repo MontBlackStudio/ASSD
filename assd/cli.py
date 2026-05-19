@@ -1,0 +1,171 @@
+from __future__ import annotations
+import json
+from pathlib import Path
+import sqlite3
+import typer
+from assd.config import settings
+from assd.intent.expand import expand_mock
+from assd.intent.schema import Intent
+from assd import db
+from assd.corpus.loader import load_files
+from assd.corpus.ranker import retrieve
+from assd.generation.strudel_generator import generate_candidate, validate_code
+from assd.render.placeholder import render_placeholder
+from assd.analysis.metrics import write_analysis
+
+app = typer.Typer(help="ASSD local loop/sample machine")
+db_app = typer.Typer(help="Database commands")
+corpus_app = typer.Typer(help="Corpus commands")
+app.add_typer(db_app, name="db")
+app.add_typer(corpus_app, name="corpus")
+
+@db_app.command("init")
+def db_init():
+    db.init_db()
+    typer.echo(f"initialized {settings.db_path}")
+
+@db_app.command("list-generations")
+def list_generations():
+    db.init_db()
+    with db.connect() as con:
+        rows=con.execute("SELECT id,prompt,created_at FROM generations ORDER BY created_at DESC LIMIT 20").fetchall()
+    for gid,prompt,created_at in rows:
+        typer.echo(f"{gid} | {created_at} | {prompt[:80]}")
+
+@app.command()
+def expand(prompt: str, out: Path | None = None, variants: int = 3):
+    intent=expand_mock(prompt, variants=variants)
+    text=intent.model_dump_json(indent=2)
+    if out:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(text)
+        typer.echo(str(out))
+    else:
+        typer.echo(text)
+
+@app.command("validate-intent")
+def validate_intent(path: Path):
+    intent=Intent.model_validate_json(path.read_text())
+    typer.echo(f"valid intent: {intent.project}/{intent.universe} {intent.bpm}bpm {intent.family}")
+
+@corpus_app.command("list")
+def corpus_list():
+    entries=load_files()
+    for e in entries:
+        typer.echo(f"{e.id} [{e.tier}] {','.join(e.family)} {e.bpm_range} :: {e.notes}")
+
+@corpus_app.command("retrieve")
+def corpus_retrieve(intent_path: Path, k: int = 5):
+    intent=Intent.model_validate_json(intent_path.read_text())
+    entries=load_files()
+    for s,e in retrieve(entries,intent,k=k):
+        typer.echo(f"{s:.3f} | {e.id} [{e.tier}] {e.tags} :: {e.notes}")
+
+def _generation_dir(gid: str) -> Path:
+    return settings.render_root / gid
+
+@app.command()
+def generate(prompt: str, variants: int = 3, render: bool = False, analyze: bool = False):
+    db.init_db()
+    intent=expand_mock(prompt, variants=variants)
+    gid=db.insert_generation(prompt, intent.model_dump())
+    gdir=_generation_dir(gid); gdir.mkdir(parents=True, exist_ok=True)
+    (gdir/'intent.json').write_text(intent.model_dump_json(indent=2))
+    ranked = retrieve(load_files(), intent, k=8)
+    examples=[e for score,e in ranked if e.tier not in {'rejected','anti-pattern'}][:5]
+    manifest={'generation_id':gid,'prompt':prompt,'examples':[e.id for e in examples],'candidates':[]}
+    for idx in range(1,variants+1):
+        code=generate_candidate(intent, examples, idx)
+        errors=validate_code(code)
+        if errors: raise typer.BadParameter(f"candidate {idx} invalid: {errors}")
+        cid=db.insert_candidate(gid, idx, code)
+        cpath=gdir/f'candidate_{idx:02d}.strudel'
+        cpath.write_text(code)
+        item={'candidate_id':cid,'variant_index':idx,'strudel_path':str(cpath)}
+        if render:
+            wav=gdir/f'candidate_{idx:02d}.wav'
+            render_placeholder(intent, code, wav)
+            _update_candidate(cid, wav_path=str(wav), status='rendered')
+            item['wav_path']=str(wav)
+            if analyze:
+                apath=write_analysis(wav)
+                analysis=json.loads(apath.read_text())
+                _update_candidate(cid, analysis_json=json.dumps(analysis), status='analyzed')
+                item['analysis_path']=str(apath)
+        manifest['candidates'].append(item)
+    (gdir/'manifest.json').write_text(json.dumps(manifest,indent=2))
+    typer.echo(json.dumps(manifest,indent=2))
+
+@app.command()
+def render(generation_id: str, candidate: int | None = None):
+    db.init_db(); gdir=_generation_dir(generation_id)
+    intent=Intent.model_validate_json((gdir/'intent.json').read_text())
+    with db.connect() as con:
+        if candidate:
+            rows=con.execute("SELECT id,variant_index,strudel_code FROM candidates WHERE generation_id=? AND variant_index=?",(generation_id,candidate)).fetchall()
+        else:
+            rows=con.execute("SELECT id,variant_index,strudel_code FROM candidates WHERE generation_id=? ORDER BY variant_index",(generation_id,)).fetchall()
+    for cid,idx,code in rows:
+        wav=gdir/f'candidate_{idx:02d}.wav'
+        render_placeholder(intent, code, wav)
+        _update_candidate(cid,wav_path=str(wav),status='rendered')
+        typer.echo(str(wav))
+
+@app.command()
+def analyze(generation_id: str, candidate: int | None = None):
+    db.init_db(); gdir=_generation_dir(generation_id)
+    wavs=[gdir/f'candidate_{candidate:02d}.wav'] if candidate else sorted(gdir.glob('candidate_*.wav'))
+    for wav in wavs:
+        apath=write_analysis(wav)
+        idx=int(wav.stem.split('_')[1])
+        analysis=apath.read_text()
+        with db.connect() as con:
+            con.execute("UPDATE candidates SET analysis_json=?, status='analyzed' WHERE generation_id=? AND variant_index=?",(analysis,generation_id,idx))
+        typer.echo(str(apath))
+
+@app.command()
+def review(generation_id: str):
+    db.init_db()
+    with db.connect() as con:
+        rows=con.execute("SELECT variant_index,id,wav_path,analysis_json,status FROM candidates WHERE generation_id=? ORDER BY variant_index",(generation_id,)).fetchall()
+    for idx,cid,wav,analysis,status in rows:
+        typer.echo(f"candidate {idx} | {cid} | {status} | {wav}")
+        if analysis:
+            data=json.loads(analysis)
+            typer.echo(f"  bpm={data.get('estimated_bpm')} lufs={data.get('lufs')} sub={data.get('sub_energy_ratio')} harsh={data.get('harshness_proxy')}")
+
+@app.command()
+def rate(generation_id: str, candidate: int, rating: str, reason: str = ""):
+    allowed={'reject','keep','star','canonical','anti-pattern'}
+    if rating not in allowed: raise typer.BadParameter(f"rating must be one of {sorted(allowed)}")
+    with db.connect() as con:
+        row=con.execute("SELECT id,strudel_code FROM candidates WHERE generation_id=? AND variant_index=?",(generation_id,candidate)).fetchone()
+    if not row: raise typer.BadParameter('candidate not found')
+    cid,code=row
+    rid=db.new_id('rate')
+    with db.connect() as con:
+        con.execute("INSERT INTO ratings VALUES (?,?,?,?,?)",(rid,cid,rating,reason,db.now()))
+    if rating in {'star','canonical','anti-pattern'}:
+        _promote_to_corpus(generation_id,cid,code,rating,reason)
+    typer.echo(f"rated {cid} as {rating}")
+
+def _update_candidate(cid: str, wav_path: str | None = None, analysis_json: str | None = None, status: str | None = None):
+    fields=[]; vals=[]
+    if wav_path is not None: fields.append('wav_path=?'); vals.append(wav_path)
+    if analysis_json is not None: fields.append('analysis_json=?'); vals.append(analysis_json)
+    if status is not None: fields.append('status=?'); vals.append(status)
+    if not fields: return
+    vals.append(cid)
+    with db.connect() as con: con.execute(f"UPDATE candidates SET {', '.join(fields)} WHERE id=?", vals)
+
+def _promote_to_corpus(gid: str, cid: str, code: str, rating: str, reason: str):
+    gdir=_generation_dir(gid); intent=Intent.model_validate_json((gdir/'intent.json').read_text())
+    tier='starred' if rating=='star' else rating
+    entry_id=db.new_id('corp')
+    tags=list(dict.fromkeys(intent.family + intent.mood.primary + intent.mood.secondary + intent.drums.preferred_sources + intent.bass.texture))
+    anti=intent.forbidden + intent.mood.avoid
+    with db.connect() as con:
+        con.execute("INSERT INTO corpus_entries VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",(entry_id,tier,cid,json.dumps(intent.family),json.dumps(tags),json.dumps(anti),intent.bpm-8,intent.bpm+8,intent.model_dump_json(),code,reason,db.now()))
+    out=settings.corpus_root/tier/f'{entry_id}.json'
+    out.parent.mkdir(parents=True,exist_ok=True)
+    out.write_text(json.dumps({'id':entry_id,'tier':tier,'family':intent.family,'bpm_range':[intent.bpm-8,intent.bpm+8],'tags':tags,'anti_tags':anti,'intent_features':{'drums.break_density':intent.drums.break_density,'bass.sub_focus':intent.bass.sub_focus,'acid.presence':intent.acid.presence,'spectral_target.brightness':intent.spectral_target.brightness},'strudel_code':code,'notes':reason,'source_candidate_id':cid},indent=2))

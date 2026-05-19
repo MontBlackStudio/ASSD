@@ -1,0 +1,11 @@
+{
+  "id": "canonical_sector212_acid_signal_001",
+  "tier": "canonical",
+  "family": ["acid_techno", "dark_techno"],
+  "bpm_range": [132, 150],
+  "tags": ["303", "warehouse", "machine_funk", "submerged", "industrial"],
+  "anti_tags": ["cartoon_303", "psytrance_squelch", "festival"],
+  "intent_features": {"drums.break_density": 0.35, "bass.sub_focus": 0.7, "acid.presence": 0.85, "spectral_target.brightness": 0.38},
+  "strudel_code": "setcps(142/60/4)\nstack(s(\"bd*4\").gain(.8), note(\"<0 12 7 3>\").s(\"sawtooth\").lpf(\"<500 900 700>\").resonance(.75))",
+  "notes": "Background acid transmission, not cartoon squelch."
+}
