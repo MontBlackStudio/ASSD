@@ -7,7 +7,8 @@ from pathlib import Path
 
 from assd.intent.schema import Intent
 from assd.render.base import RenderPrerequisiteError, RenderResult
-from assd.render.events import build_superdirt_events
+from assd.render.events import build_superdirt_events, write_event_manifest
+from assd.render.postprocess import normalize_peak
 from assd.render.smoke import SuperDirtSmokeError, run_superdirt_render
 
 
@@ -58,11 +59,14 @@ class SuperDirtRenderEngine:
         self.assert_ready()
         variant_index = _variant_index_from_path(out)
         events = build_superdirt_events(intent, candidate_code, variant_index=variant_index)
+        manifest_path = out.with_suffix(".events.json")
+        write_event_manifest(manifest_path, intent, events, variant_index)
         seconds = _duration_seconds(intent) + 1.0
         try:
             result = run_superdirt_render(out, events=events, seconds=seconds)
         except SuperDirtSmokeError as exc:
             raise RenderPrerequisiteError(str(exc)) from exc
+        normalization = normalize_peak(result.wav_path, target_peak=0.9)
         return RenderResult(
             wav_path=result.wav_path,
             engine=self.name,
@@ -71,8 +75,10 @@ class SuperDirtRenderEngine:
                 "warning": "Not full Strudel runtime yet; deterministic Intent/Candidate -> SuperDirt event adapter.",
                 "variant_index": variant_index,
                 "event_count": len(events),
+                "event_manifest_path": str(manifest_path),
                 "duration_seconds": result.duration_seconds,
                 "jack_started": result.jack_started,
+                "normalization": normalization,
             },
         )
 

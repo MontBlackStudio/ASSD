@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import random
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import asdict, dataclass
+from pathlib import Path
 
 from assd.intent.schema import Intent
 
@@ -30,12 +33,14 @@ def _duration_seconds(intent: Intent) -> float:
     return (60.0 / intent.bpm) * 4.0 * intent.duration_bars
 
 
-def _pick_break_sample(intent: Intent, rng: random.Random) -> str:
+def _pick_break_sample(intent: Intent, rng: random.Random, variant_index: int) -> str:
     families = set(intent.family)
     sources = set(intent.drums.preferred_sources)
     if "dark_jungle" in families or {"amen", "think"} & sources:
-        return rng.choice(["amen", "breaks125", "jvbass"])
-    return rng.choice(["bd", "cp", "hh"])
+        choices = ["amen", "breaks125", "jvbass"]
+        return choices[(variant_index - 1 + rng.randrange(len(choices))) % len(choices)]
+    choices = ["bd", "cp", "hh"]
+    return choices[(variant_index - 1 + rng.randrange(len(choices))) % len(choices)]
 
 
 def build_superdirt_events(intent: Intent, candidate_code: str, variant_index: int = 1) -> list[DirtEvent]:
@@ -49,10 +54,11 @@ def build_superdirt_events(intent: Intent, candidate_code: str, variant_index: i
     beat = 60.0 / intent.bpm
     events: list[DirtEvent] = []
 
-    break_sample = _pick_break_sample(intent, rng)
-    break_step = max(beat / 2.0, beat * (1.25 - intent.drums.break_density))
-    t = 0.0
-    break_gain = round(0.45 + intent.drums.break_density * 0.35, 3)
+    break_sample = _pick_break_sample(intent, rng, variant_index)
+    variant_density_push = ((variant_index - 2) * 0.08)
+    break_step = max(beat / 3.0, beat * (1.22 - intent.drums.break_density - variant_density_push))
+    t = beat * (0.125 * ((variant_index - 1) % 3))
+    break_gain = round(0.78 + intent.drums.break_density * 0.42 + variant_index * 0.035, 3)
     while t < duration:
         if rng.random() < 0.78 + intent.drums.break_density * 0.18:
             events.append(
@@ -73,8 +79,8 @@ def build_superdirt_events(intent: Intent, candidate_code: str, variant_index: i
     bars = max(1, int(intent.duration_bars))
     for bar_index in range(bars):
         base = bar_index * bar
-        events.append(DirtEvent(round(base, 4), "bd", 0, round(intent.drums.kick_weight, 3), 1.0, cutoff=900.0))
-        events.append(DirtEvent(round(base + beat * 2.0, 4), "bd", 0, round(intent.drums.kick_weight * 0.92, 3), 1.0, cutoff=850.0))
+        events.append(DirtEvent(round(base, 4), "bd", 0, round(1.05 + intent.drums.kick_weight * 0.35, 3), 1.0, cutoff=1200.0))
+        events.append(DirtEvent(round(base + beat * 2.0, 4), "bd", 0, round(0.95 + intent.drums.kick_weight * 0.28, 3), 1.0, cutoff=1050.0))
         if intent.drums.break_density > 0.55:
             events.append(DirtEvent(round(base + beat, 4), "sn", 0, 0.45, 1.0))
             events.append(DirtEvent(round(base + beat * 3.0, 4), "cp", 0, 0.38, 1.0))
@@ -83,11 +89,11 @@ def build_superdirt_events(intent: Intent, candidate_code: str, variant_index: i
         bass_gain = round(0.3 + intent.bass.presence * 0.32, 3)
         for bar_index in range(0, bars, 2):
             base = bar_index * bar
-            events.append(DirtEvent(round(base + beat * 0.5, 4), "jvbass", 1, bass_gain, 0.5, cutoff=180.0))
-            events.append(DirtEvent(round(base + beat * 2.75, 4), "jvbass", 1, round(bass_gain * 0.82, 3), 0.75, cutoff=220.0))
+            events.append(DirtEvent(round(base + beat * 0.5 + beat * 0.125 * (variant_index % 2), 4), "jvbass", 1, bass_gain, 0.5, cutoff=220.0 + variant_index * 30.0))
+            events.append(DirtEvent(round(base + beat * (2.5 + 0.125 * variant_index), 4), "jvbass", 1, round(bass_gain * 0.9, 3), 0.75, cutoff=260.0 + variant_index * 30.0))
 
     if intent.acid.presence > 0.2:
-        acid_gain = round(0.18 + intent.acid.presence * 0.28, 3)
+        acid_gain = round(0.3 + intent.acid.presence * 0.34, 3)
         acid_sample = "sawtooth"
         for bar_index in range(0, bars, 2):
             base = bar_index * bar
@@ -107,6 +113,25 @@ def build_superdirt_events(intent: Intent, candidate_code: str, variant_index: i
         events.append(DirtEvent(0.0, "pad", 3, round(intent.pads.presence * 0.35, 3), 0.25, cutoff=500.0))
 
     return sorted((event for event in events if 0 <= event.time_seconds < duration), key=lambda event: event.time_seconds)
+
+
+def event_manifest(intent: Intent, events: list[DirtEvent], variant_index: int) -> dict:
+    duration = _duration_seconds(intent)
+    sample_counts = dict(sorted(Counter(event.sample for event in events).items()))
+    return {
+        "variant_index": variant_index,
+        "bpm": intent.bpm,
+        "duration_seconds": duration,
+        "event_count": len(events),
+        "sample_counts": sample_counts,
+        "events": [asdict(event) for event in sorted(events, key=lambda item: item.time_seconds)],
+    }
+
+
+def write_event_manifest(path: Path, intent: Intent, events: list[DirtEvent], variant_index: int) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(event_manifest(intent, events, variant_index), indent=2))
+    return path
 
 
 def event_to_osc_args(event: DirtEvent, port_cps: float) -> list[str | int | float]:

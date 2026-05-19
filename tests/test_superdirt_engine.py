@@ -1,4 +1,5 @@
-from pathlib import Path
+import numpy as np
+import soundfile as sf
 
 from assd.intent.expand import expand_mock
 from assd.render.smoke import SmokeResult
@@ -16,7 +17,8 @@ def test_superdirt_engine_renders_candidate_through_event_sequence(monkeypatch, 
         captured["out_path"] = out_path
         captured["events"] = events
         captured["seconds"] = seconds
-        out_path.write_bytes(b"fake wav data bigger than header")
+        data = np.ones((48000, 2), dtype=np.float32) * 0.02
+        sf.write(out_path, data, 48000)
         return SmokeResult(out_path, "fake log", seconds, jack_started=False)
 
     monkeypatch.setattr(SuperDirtRenderEngine, "assert_ready", fake_assert_ready)

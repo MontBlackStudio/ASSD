@@ -44,7 +44,7 @@ Generate with real SuperDirt candidate rendering:
 uv run assd generate "Sector 212 pirate transmission, 162 bpm, dark jungle drums, submerged acid bass, no pads, no festival energy" --variants 3 --render --analyze --engine superdirt
 ```
 
-This boots JACK dummy if needed, starts SuperDirt, compiles each candidate to constrained timed OSC events, records real WAVs, analyzes them, and cleans up processes.
+This boots JACK dummy if needed, starts SuperDirt, compiles each candidate to constrained timed OSC events, records real WAVs, writes `candidate_XX.events.json`, applies simple peak normalization, analyzes the WAVs, and cleans up processes.
 
 Generate a one-off real SuperDirt smoke WAV:
 
@@ -73,6 +73,8 @@ Implemented:
 - Deterministic Strudel candidate generator
 - Placeholder render engine
 - SuperDirt render engine for generated candidates via constrained event adapter
+- Per-candidate `.events.json` manifests for SuperDirt timelines
+- Simple peak normalization for SuperDirt candidate WAVs
 - Real SuperDirt smoke render: Python -> OSC -> SuperDirt -> WAV
 - Audio analysis with librosa/pyloudnorm
 - Rating and corpus feedback
