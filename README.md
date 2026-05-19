@@ -24,7 +24,7 @@ uv run pytest -q
 ASSD has explicit render engines now:
 
 - `placeholder`: deterministic synthetic WAV renderer. This is for tests and pipeline development. It is not Strudel/SuperDirt audio.
-- `superdirt`: real renderer boundary. It checks prerequisites and refuses to fake success when `sclang`/`scsynth` are missing.
+- `superdirt`: real SuperDirt renderer. It checks prerequisites, compiles the current Intent/Candidate subset into constrained SuperDirt events, sends OSC to `/dirt/play`, records WAV, and refuses to fake success when `sclang`/`scsynth` are missing. This is not full Strudel runtime yet.
 
 Check local render status:
 
@@ -38,13 +38,21 @@ Generate with placeholder:
 uv run assd generate "Sector 212 pirate transmission, 162 bpm, dark jungle drums, submerged acid bass" --variants 3 --render --analyze --engine placeholder
 ```
 
-Generate a real SuperDirt smoke WAV:
+Generate with real SuperDirt candidate rendering:
+
+```bash
+uv run assd generate "Sector 212 pirate transmission, 162 bpm, dark jungle drums, submerged acid bass, no pads, no festival energy" --variants 3 --render --analyze --engine superdirt
+```
+
+This boots JACK dummy if needed, starts SuperDirt, compiles each candidate to constrained timed OSC events, records real WAVs, analyzes them, and cleans up processes.
+
+Generate a one-off real SuperDirt smoke WAV:
 
 ```bash
 uv run assd superdirt-smoke /tmp/assd-smoke.wav --seconds 6
 ```
 
-This boots JACK dummy if needed, starts SuperDirt, sends minimal OSC events, records a real WAV, analyzes it, and cleans up processes.
+The smoke command bypasses candidates and only verifies the local audio substrate.
 
 Setup docs:
 
@@ -64,7 +72,7 @@ Implemented:
 - Metadata ranker
 - Deterministic Strudel candidate generator
 - Placeholder render engine
-- SuperDirt render engine boundary/doctor
+- SuperDirt render engine for generated candidates via constrained event adapter
 - Real SuperDirt smoke render: Python -> OSC -> SuperDirt -> WAV
 - Audio analysis with librosa/pyloudnorm
 - Rating and corpus feedback
@@ -72,6 +80,7 @@ Implemented:
 
 Not implemented yet:
 
+- Full Strudel runtime/headless bridge
 - Claude intent expansion adapter
 - Hermes/local LLM Strudel generator
 - Real Strudel -> SuperDirt -> WAV renderer

@@ -1,0 +1,34 @@
+from pathlib import Path
+
+from assd.intent.expand import expand_mock
+from assd.render.smoke import SmokeResult
+from assd.render.superdirt import SuperDirtRenderEngine
+
+
+def test_superdirt_engine_renders_candidate_through_event_sequence(monkeypatch, tmp_path):
+    intent = expand_mock("Sector 212 dark jungle acid 162 bpm")
+    captured = {}
+
+    def fake_assert_ready(self):
+        captured["ready"] = True
+
+    def fake_run_superdirt_render(out_path, events, seconds, port=57120):
+        captured["out_path"] = out_path
+        captured["events"] = events
+        captured["seconds"] = seconds
+        out_path.write_bytes(b"fake wav data bigger than header")
+        return SmokeResult(out_path, "fake log", seconds, jack_started=False)
+
+    monkeypatch.setattr(SuperDirtRenderEngine, "assert_ready", fake_assert_ready)
+    monkeypatch.setattr("assd.render.superdirt.run_superdirt_render", fake_run_superdirt_render)
+
+    result = SuperDirtRenderEngine().render(intent, "candidate code", tmp_path / "candidate_02.wav")
+
+    assert captured["ready"] is True
+    assert result.wav_path == tmp_path / "candidate_02.wav"
+    assert result.engine == "superdirt"
+    assert result.details["adapter"] == "constrained-superdirt-events"
+    assert result.details["event_count"] == len(captured["events"])
+    assert result.details["variant_index"] == 2
+    assert captured["seconds"] > 0
+    assert any(event.sample == "bd" for event in captured["events"])

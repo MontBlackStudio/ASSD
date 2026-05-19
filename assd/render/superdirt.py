@@ -1,19 +1,22 @@
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 from pathlib import Path
 
 from assd.intent.schema import Intent
 from assd.render.base import RenderPrerequisiteError, RenderResult
+from assd.render.events import build_superdirt_events
+from assd.render.smoke import SuperDirtSmokeError, run_superdirt_render
 
 
 class SuperDirtRenderEngine:
-    """Boundary for the future real Strudel/SuperDirt renderer.
+    """Real-but-constrained SuperDirt renderer for ASSD candidates.
 
-    This class intentionally does not fake success. It verifies local SuperCollider
-    prerequisites and fails loudly with actionable install commands when they are
-    missing. The actual Strudel->OSC/SuperDirt bridge is the next spike.
+    This is not a full Strudel evaluator yet. It compiles the current Intent plus
+    candidate seed into a deterministic SuperDirt event timeline, then uses the
+    proven headless SuperCollider recording path.
     """
 
     name = "superdirt"
@@ -53,7 +56,31 @@ class SuperDirtRenderEngine:
 
     def render(self, intent: Intent, candidate_code: str, out: Path) -> RenderResult:
         self.assert_ready()
-        raise NotImplementedError(
-            "SuperCollider is present, but the Strudel->SuperDirt bridge is not implemented yet. "
-            "Next implementation target: evaluate Strudel headlessly and send OSC to SuperDirt while recording scsynth output."
+        variant_index = _variant_index_from_path(out)
+        events = build_superdirt_events(intent, candidate_code, variant_index=variant_index)
+        seconds = _duration_seconds(intent) + 1.0
+        try:
+            result = run_superdirt_render(out, events=events, seconds=seconds)
+        except SuperDirtSmokeError as exc:
+            raise RenderPrerequisiteError(str(exc)) from exc
+        return RenderResult(
+            wav_path=result.wav_path,
+            engine=self.name,
+            details={
+                "adapter": "constrained-superdirt-events",
+                "warning": "Not full Strudel runtime yet; deterministic Intent/Candidate -> SuperDirt event adapter.",
+                "variant_index": variant_index,
+                "event_count": len(events),
+                "duration_seconds": result.duration_seconds,
+                "jack_started": result.jack_started,
+            },
         )
+
+
+def _variant_index_from_path(out: Path) -> int:
+    match = re.search(r"candidate_(\d+)", out.stem)
+    return int(match.group(1)) if match else 1
+
+
+def _duration_seconds(intent: Intent) -> float:
+    return (60.0 / intent.bpm) * 4.0 * intent.duration_bars
