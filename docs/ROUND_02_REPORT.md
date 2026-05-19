@@ -31,10 +31,18 @@ Package availability:
 - `supercollider-server`: available
 - `supercollider-language`: available
 
-Install blocked because:
+Install blocked because the first apt attempt hit an interrupted dpkg state, then sudo password was no longer available to the agent:
 
 ```text
+E: dpkg was interrupted, you must manually run 'sudo dpkg --configure -a' to correct the problem.
 sudo: a password is required
+```
+
+Chris then ran `sudo dpkg --configure -a`, which completed Cursor setup, but SuperCollider packages are still not installed. The next manual command is:
+
+```bash
+cd /home/chris/ASSD
+./scripts/install_supercollider.sh
 ```
 
 ## Code added

@@ -38,11 +38,26 @@ Expected current output:
 
 ## Install SuperCollider on Ubuntu
 
-Run manually in a real terminal because sudo requires Chris' password:
+Run manually in a real terminal because sudo requires Chris' password.
+
+If apt says `dpkg was interrupted`, run:
+
+```bash
+sudo dpkg --configure -a
+```
+
+Then either run the helper script:
+
+```bash
+cd /home/chris/ASSD
+./scripts/install_supercollider.sh
+```
+
+Or run the commands directly:
 
 ```bash
 sudo apt update
-sudo apt install supercollider supercollider-server supercollider-language jackd
+sudo apt install -y supercollider supercollider-server supercollider-language jackd
 ```
 
 Then verify:
