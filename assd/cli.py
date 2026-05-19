@@ -103,6 +103,30 @@ def superdirt_smoke(
         payload["analysis"] = json.loads(apath.read_text())
     typer.echo(json.dumps(payload, indent=2))
 
+@app.command("inspect-events")
+def inspect_events(generation_id: str, candidate: int | None = None):
+    """Print summaries for SuperDirt event manifests."""
+    gdir = _generation_dir(generation_id)
+    if candidate:
+        manifests = [gdir / f"candidate_{candidate:02d}.events.json"]
+    else:
+        manifests = sorted(gdir.glob("candidate_*.events.json"))
+    if not manifests or not any(path.exists() for path in manifests):
+        raise typer.BadParameter(f"no event manifests found for {generation_id}")
+    for path in manifests:
+        if not path.exists():
+            raise typer.BadParameter(f"event manifest not found: {path}")
+        data = json.loads(path.read_text())
+        idx = data.get("variant_index", "?")
+        samples = data.get("sample_counts", {})
+        recipes = data.get("recipes", {})
+        sample_summary = ", ".join(f"{k}:{v}" for k, v in sorted(samples.items(), key=lambda item: (-item[1], item[0]))[:6])
+        recipe_summary = ", ".join(f"{k}:{v}" for k, v in sorted(recipes.items(), key=lambda item: -item[1]))
+        typer.echo(f"candidate {idx} | events={data.get('event_count')} | duration={round(data.get('duration_seconds', 0), 2)}s")
+        typer.echo(f"  samples={sample_summary}")
+        typer.echo(f"  recipes={recipe_summary}")
+
+
 @app.command()
 def generate(
     prompt: str,

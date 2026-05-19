@@ -43,6 +43,19 @@ def _pick_break_sample(intent: Intent, rng: random.Random, variant_index: int) -
     return choices[(variant_index - 1 + rng.randrange(len(choices))) % len(choices)]
 
 
+def recipe_weights(intent: Intent) -> dict[str, float]:
+    families = set(intent.family)
+    forbidden = {item.lower() for item in intent.forbidden + intent.mood.avoid}
+    no_pads = any("pad" in item for item in forbidden)
+    return {
+        "amen_pressure": round(min(1.0, intent.drums.break_density * (1.05 if "dark_jungle" in families else 0.55)), 3),
+        "submerged_bass": round(min(1.0, intent.bass.presence * 0.55 + intent.bass.sub_focus * 0.45), 3),
+        "acid_signal": round(min(1.0, intent.acid.presence * 0.75 + intent.acid.resonance * 0.25), 3),
+        "radio_fog": round(0.0 if no_pads else min(1.0, intent.pads.presence * 1.25 + (1.0 - intent.spectral_target.brightness) * 0.15), 3),
+        "industrial_skeleton": round(min(1.0, 0.35 + intent.drums.kick_weight * 0.35 + intent.spectral_target.low_mid * 0.25), 3),
+    }
+
+
 def build_superdirt_events(intent: Intent, candidate_code: str, variant_index: int = 1) -> list[DirtEvent]:
     """Compile the current ASSD intent/candidate subset into timed SuperDirt events.
 
@@ -124,6 +137,7 @@ def event_manifest(intent: Intent, events: list[DirtEvent], variant_index: int) 
         "duration_seconds": duration,
         "event_count": len(events),
         "sample_counts": sample_counts,
+        "recipes": recipe_weights(intent),
         "events": [asdict(event) for event in sorted(events, key=lambda item: item.time_seconds)],
     }
 
