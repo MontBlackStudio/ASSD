@@ -1,7 +1,7 @@
 from __future__ import annotations
 import json
 from pathlib import Path
-import sqlite3
+from typing import Literal
 import typer
 from assd.config import settings
 from assd.intent.expand import expand_mock
@@ -10,7 +10,9 @@ from assd import db
 from assd.corpus.loader import load_files
 from assd.corpus.ranker import retrieve
 from assd.generation.strudel_generator import generate_candidate, validate_code
-from assd.render.placeholder import render_placeholder
+from assd.render.base import RenderPrerequisiteError
+from assd.render.placeholder_engine import PlaceholderRenderEngine
+from assd.render.superdirt import SuperDirtRenderEngine
 from assd.analysis.metrics import write_analysis
 
 app = typer.Typer(help="ASSD local loop/sample machine")
@@ -64,8 +66,27 @@ def corpus_retrieve(intent_path: Path, k: int = 5):
 def _generation_dir(gid: str) -> Path:
     return settings.render_root / gid
 
+def _get_render_engine(engine: str):
+    if engine == "placeholder":
+        return PlaceholderRenderEngine()
+    if engine == "superdirt":
+        return SuperDirtRenderEngine()
+    raise typer.BadParameter("engine must be placeholder or superdirt")
+
+@app.command("render-doctor")
+def render_doctor():
+    """Report local render prerequisites without mutating anything."""
+    report = SuperDirtRenderEngine().version_report()
+    typer.echo(json.dumps(report, indent=2))
+
 @app.command()
-def generate(prompt: str, variants: int = 3, render: bool = False, analyze: bool = False):
+def generate(
+    prompt: str,
+    variants: int = 3,
+    render: bool = False,
+    analyze: bool = False,
+    engine: Literal["placeholder", "superdirt"] = "placeholder",
+):
     db.init_db()
     intent=expand_mock(prompt, variants=variants)
     gid=db.insert_generation(prompt, intent.model_dump())
@@ -84,11 +105,17 @@ def generate(prompt: str, variants: int = 3, render: bool = False, analyze: bool
         item={'candidate_id':cid,'variant_index':idx,'strudel_path':str(cpath)}
         if render:
             wav=gdir/f'candidate_{idx:02d}.wav'
-            render_placeholder(intent, code, wav)
-            _update_candidate(cid, wav_path=str(wav), status='rendered')
-            item['wav_path']=str(wav)
+            renderer = _get_render_engine(engine)
+            try:
+                result = renderer.render(intent, code, wav)
+            except RenderPrerequisiteError as exc:
+                raise typer.BadParameter(str(exc)) from exc
+            _update_candidate(cid, wav_path=str(result.wav_path), status=f'rendered:{result.engine}')
+            item['wav_path']=str(result.wav_path)
+            item['render_engine']=result.engine
+            item['render_details']=result.details
             if analyze:
-                apath=write_analysis(wav)
+                apath=write_analysis(result.wav_path)
                 analysis=json.loads(apath.read_text())
                 _update_candidate(cid, analysis_json=json.dumps(analysis), status='analyzed')
                 item['analysis_path']=str(apath)
@@ -97,7 +124,11 @@ def generate(prompt: str, variants: int = 3, render: bool = False, analyze: bool
     typer.echo(json.dumps(manifest,indent=2))
 
 @app.command()
-def render(generation_id: str, candidate: int | None = None):
+def render(
+    generation_id: str,
+    candidate: int | None = None,
+    engine: Literal["placeholder", "superdirt"] = "placeholder",
+):
     db.init_db(); gdir=_generation_dir(generation_id)
     intent=Intent.model_validate_json((gdir/'intent.json').read_text())
     with db.connect() as con:
@@ -105,11 +136,15 @@ def render(generation_id: str, candidate: int | None = None):
             rows=con.execute("SELECT id,variant_index,strudel_code FROM candidates WHERE generation_id=? AND variant_index=?",(generation_id,candidate)).fetchall()
         else:
             rows=con.execute("SELECT id,variant_index,strudel_code FROM candidates WHERE generation_id=? ORDER BY variant_index",(generation_id,)).fetchall()
+    renderer = _get_render_engine(engine)
     for cid,idx,code in rows:
         wav=gdir/f'candidate_{idx:02d}.wav'
-        render_placeholder(intent, code, wav)
-        _update_candidate(cid,wav_path=str(wav),status='rendered')
-        typer.echo(str(wav))
+        try:
+            result = renderer.render(intent, code, wav)
+        except RenderPrerequisiteError as exc:
+            raise typer.BadParameter(str(exc)) from exc
+        _update_candidate(cid,wav_path=str(result.wav_path),status=f'rendered:{result.engine}')
+        typer.echo(str(result.wav_path))
 
 @app.command()
 def analyze(generation_id: str, candidate: int | None = None):

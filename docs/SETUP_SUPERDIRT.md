@@ -1,0 +1,95 @@
+# SuperDirt / SuperCollider Setup for ASSD
+
+Current machine status from 2026-05-18 audit:
+
+- OS: Ubuntu 24.04.4 LTS Noble
+- `sclang`: missing
+- `scsynth`: missing
+- `pipewire`: present at `/usr/bin/pipewire`
+- `node`: present at `/home/chris/.nvm/versions/node/v22.22.2/bin/node`
+- `npm`: present at `/home/chris/.nvm/versions/node/v22.22.2/bin/npm`
+- `sudo -n true`: blocked because password is required
+
+## Current ASSD behavior
+
+ASSD now has render engines:
+
+- `placeholder`: deterministic synthetic WAV renderer; used for tests and library pipeline development.
+- `superdirt`: real renderer boundary; currently fails cleanly until `sclang` and `scsynth` exist.
+
+Check machine status:
+
+```bash
+cd /home/chris/ASSD
+uv run assd render-doctor
+```
+
+Expected current output:
+
+```json
+{
+  "sclang": null,
+  "scsynth": null,
+  "node": "/home/chris/.nvm/versions/node/v22.22.2/bin/node",
+  "npm": "/home/chris/.nvm/versions/node/v22.22.2/bin/npm",
+  "pipewire": "/usr/bin/pipewire"
+}
+```
+
+## Install SuperCollider on Ubuntu
+
+Run manually in a real terminal because sudo requires Chris' password:
+
+```bash
+sudo apt update
+sudo apt install supercollider supercollider-server supercollider-language jackd
+```
+
+Then verify:
+
+```bash
+command -v sclang
+command -v scsynth
+sclang -v
+scsynth -v
+```
+
+## Install SuperDirt
+
+Start `sclang` and run:
+
+```supercollider
+Quarks.checkForUpdates({Quarks.install("SuperDirt", "v1.7.5"); thisProcess.recompile})
+```
+
+Alternative generic install:
+
+```supercollider
+Quarks.install("SuperDirt");
+thisProcess.recompile;
+```
+
+Then test boot with the scaffold template:
+
+```bash
+sclang /home/chris/ASSD/assd/render/sc_templates/render_loop.scd
+```
+
+Expected logs should include:
+
+```text
+ASSD: server booted
+ASSD: SuperDirt started on port 57120
+```
+
+## Next implementation target
+
+Once `sclang` and `scsynth` exist, implement the actual bridge:
+
+1. Boot SuperDirt via `render_loop.scd`.
+2. Evaluate Strudel candidate headlessly.
+3. Send OSC/Tidal-style messages to SuperDirt.
+4. Record exactly N seconds to WAV.
+5. Exit cleanly.
+
+Until then, do not delete the placeholder engine. It is the test harness.
