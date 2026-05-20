@@ -61,7 +61,31 @@ uv run pytest -q  ->  22 passed
   audio SuperDirt. Se valida localmente con `cd bridge && npm install` y
   `uv run assd generate ... --engine strudel --render --analyze`.
 
+## Fase 2 — Generador rítmico de calidad (hecho)
+
+`assd/generation/strudel_generator.py` reescrito para emitir loops musicalmente
+fuertes y válidos en Strudel real:
+
+- Troceo real del break con `.slice(N, "<secuencia>")`: N de 8 a 16 según
+  `break_density`, secuencia con stutters y rests deterministas para que groove
+  en vez de ametrallar un solo hit.
+- `.swingBy(swing/3, 8)` desde `intent.drums.swing` y ghost retriggers vía
+  `.sometimesBy(...).speed(2)`.
+- Kick euclidiano (`bd.euclid(k,16)`) para jungle, four-on-floor para techno.
+- Bajo sub y acid en orbits separados (`.orbit(1)` / `.orbit(2)`); pads en
+  `.orbit(3)` solo si no están prohibidos.
+- Few-shot real: `_corpus_signal` extrae el break preferido y la densidad media
+  de los ejemplos recuperados y los aplica al candidato (ahora importa porque el
+  código se renderiza).
+
+Verificado contra el bridge: los 3 variants evalúan y trocean el amen de verdad
+(múltiples offsets `begin` distintos), con bajo/acid en sus orbits.
+
+```
+uv run pytest -q  ->  26 passed
+```
+
 ## Siguiente
 
-Fase 2 (generador rítmico de calidad + few-shot real del corpus) y Fase 3
-(score objetivo análisis-vs-intent y auto-selección).
+Fase 3 (score objetivo análisis-vs-intent y auto-selección de los mejores
+candidatos) y adaptador de intent vía Claude.
