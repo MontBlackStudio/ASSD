@@ -25,7 +25,20 @@ uv run pytest -q
 ASSD has explicit render engines now:
 
 - `placeholder`: deterministic synthetic WAV renderer. This is for tests and pipeline development. It is not Strudel/SuperDirt audio.
-- `superdirt`: real SuperDirt renderer. It checks prerequisites, compiles the current Intent/Candidate subset into constrained SuperDirt events, sends OSC to `/dirt/play`, records WAV, and refuses to fake success when `sclang`/`scsynth` are missing. This is not full Strudel runtime yet.
+- `superdirt`: legacy constrained renderer. It re-derives a SuperDirt event timeline from the Intent (NOT from the candidate's Strudel code) and records it. Kept as a fallback for environments without Node.
+- `strudel`: real Strudel renderer. It evaluates the candidate's actual Strudel code headlessly via `@strudel/core` + `@strudel/transpiler` (mini-notation, `slice`, swing, euclid), schedules the resulting events as timetagged OSC bundles to SuperDirt for sample-accurate timing, and records the WAV. The audio matches the code you see and rate.
+
+The Strudel engine needs the Node bridge installed once:
+
+```bash
+cd bridge && npm install
+```
+
+Generate with the real Strudel engine:
+
+```bash
+uv run assd generate "Sector 212 dark jungle, chopped amen, 162 bpm" --variants 3 --render --analyze --engine strudel
+```
 
 Check local render status:
 
@@ -89,7 +102,9 @@ Implemented:
 - Metadata ranker
 - Deterministic Strudel candidate generator
 - Placeholder render engine
-- SuperDirt render engine for generated candidates via constrained event adapter
+- Legacy SuperDirt render engine via constrained event adapter
+- Real headless Strudel render engine (Node bridge -> timetagged OSC -> SuperDirt -> WAV)
+- LUFS-based loudness normalization
 - Per-candidate `.events.json` manifests with recipe weights for SuperDirt timelines
 - Simple peak normalization for SuperDirt candidate WAVs
 - Real SuperDirt smoke render: Python -> OSC -> SuperDirt -> WAV
@@ -99,7 +114,6 @@ Implemented:
 
 Not implemented yet:
 
-- Full Strudel runtime/headless bridge
 - Claude intent expansion adapter
 - Hermes/local LLM Strudel generator
 - Real Strudel -> SuperDirt -> WAV renderer

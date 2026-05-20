@@ -44,11 +44,56 @@ def build_osc_message(address: str, args: list[str | int | float]) -> bytes:
     return b"".join(payload)
 
 
+_NTP_DELTA = 2208988800  # seconds between 1900-01-01 and the Unix epoch
+
+
+def _ntp_timetag(unix_time: float) -> bytes:
+    seconds = int(unix_time) + _NTP_DELTA
+    fraction = int((unix_time - int(unix_time)) * (1 << 32))
+    return struct.pack(">II", seconds & 0xFFFFFFFF, fraction & 0xFFFFFFFF)
+
+
+def build_osc_bundle(timetag_unix: float, messages: list[bytes]) -> bytes:
+    parts = [_osc_string("#bundle"), _ntp_timetag(timetag_unix)]
+    for message in messages:
+        parts.append(struct.pack(">i", len(message)))
+        parts.append(message)
+    return b"".join(parts)
+
+
+def controls_to_osc_args(controls: dict, cps: float, cycle: float, delta: float) -> list[str | int | float]:
+    """Map a Strudel hap control dict to SuperDirt /dirt/play key/value args."""
+    args: list[str | int | float] = []
+    if "orbit" not in controls:
+        args.extend(["orbit", 0])
+    for key, value in controls.items():
+        if key.startswith("_") or value is None:
+            continue
+        name = "note" if key == "n" else key
+        if name == "orbit":
+            args.extend(["orbit", int(value)])
+        elif isinstance(value, str):
+            args.extend([name, value])
+        else:
+            args.extend([name, float(value)])
+    args.extend(["cps", float(cps), "cycle", float(cycle), "delta", float(delta)])
+    return args
+
+
 def send_dirt_args(port: int, args: list[str | int | float]) -> None:
     msg = build_osc_message("/dirt/play", args)
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         sock.sendto(msg, ("127.0.0.1", port))
+    finally:
+        sock.close()
+
+
+def send_dirt_bundle(port: int, timetag_unix: float, args: list[str | int | float]) -> None:
+    bundle = build_osc_bundle(timetag_unix, [build_osc_message("/dirt/play", args)])
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.sendto(bundle, ("127.0.0.1", port))
     finally:
         sock.close()
 
@@ -159,11 +204,11 @@ def _run_recording_session(out_path: Path, seconds: float, port: int, playback) 
                 jack_proc.kill()
 
 
-def run_superdirt_render(out_path: Path, events: list[DirtEvent], seconds: float, port: int = 57120) -> SmokeResult:
+def run_superdirt_render(out_path: Path, events: list[DirtEvent], seconds: float, bpm: float = 135.0, port: int = 57120) -> SmokeResult:
     if not events:
         raise SuperDirtSmokeError("SuperDirt render received zero events")
     seconds = max(seconds, max(event.time_seconds for event in events) + 1.0)
-    port_cps = 1.0 / (60.0 / 135.0 * 4.0)
+    port_cps = 1.0 / (60.0 / bpm * 4.0)
 
     def playback(active_port: int) -> None:
         started = time.monotonic()

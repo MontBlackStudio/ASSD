@@ -13,6 +13,7 @@ from assd.generation.strudel_generator import generate_candidate, validate_code
 from assd.render.base import RenderPrerequisiteError
 from assd.render.placeholder_engine import PlaceholderRenderEngine
 from assd.render.superdirt import SuperDirtRenderEngine
+from assd.render.strudel_bridge import StrudelBridgeRenderEngine
 from assd.render.smoke import SuperDirtSmokeError, run_superdirt_smoke
 from assd.analysis.metrics import write_analysis
 from assd.dashboard import serve_dashboard
@@ -73,7 +74,9 @@ def _get_render_engine(engine: str):
         return PlaceholderRenderEngine()
     if engine == "superdirt":
         return SuperDirtRenderEngine()
-    raise typer.BadParameter("engine must be placeholder or superdirt")
+    if engine == "strudel":
+        return StrudelBridgeRenderEngine()
+    raise typer.BadParameter("engine must be placeholder, superdirt, or strudel")
 
 @app.command("dashboard")
 def dashboard(
@@ -143,7 +146,7 @@ def generate(
     variants: int = 3,
     render: bool = False,
     analyze: bool = False,
-    engine: Literal["placeholder", "superdirt"] = "placeholder",
+    engine: Literal["placeholder", "superdirt", "strudel"] = "placeholder",
 ):
     db.init_db()
     intent=expand_mock(prompt, variants=variants)
@@ -185,7 +188,7 @@ def generate(
 def render(
     generation_id: str,
     candidate: int | None = None,
-    engine: Literal["placeholder", "superdirt"] = "placeholder",
+    engine: Literal["placeholder", "superdirt", "strudel"] = "placeholder",
 ):
     db.init_db(); gdir=_generation_dir(generation_id)
     intent=Intent.model_validate_json((gdir/'intent.json').read_text())
