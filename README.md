@@ -109,6 +109,7 @@ Implemented:
 - Simple peak normalization for SuperDirt candidate WAVs
 - Real SuperDirt smoke render: Python -> OSC -> SuperDirt -> WAV
 - Audio analysis with librosa/pyloudnorm
+- Objective fit-to-intent scoring and automatic candidate selection
 - Rating and corpus feedback
 - Tests
 

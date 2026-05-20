@@ -85,7 +85,41 @@ Verificado contra el bridge: los 3 variants evalúan y trocean el amen de verdad
 uv run pytest -q  ->  26 passed
 ```
 
+## Fase 3 — Score objetivo y auto-selección (hecho)
+
+`assd/analysis/fit.py`: `score_fit(intent, analysis)` puntúa cada candidato (0..1)
+comparando el análisis con el intent en 5 dimensiones ponderadas: tempo
+(octave-aware), loudness (hacia -14 LUFS), sub, brillo (centroide) y harshness.
+Marca `on_target` si supera 0.6.
+
+Integración CLI:
+
+- `generate --analyze` calcula el fit, lo guarda en el `.analysis.json` y en la DB,
+  y añade `ranking` + `selected` al manifest.
+- `analyze` recalcula fit (carga el intent de la generación).
+- Nuevo comando `select <gid> --top N`: rankea por fit y muestra los mejores.
+- `review` muestra el fit y la marca on/off-target.
+
+Las mappings intent->medida son heurísticas transparentes: priorizan un ranking
+relativo consistente entre candidatos del mismo intent, no calibración absoluta.
+
+## Fase 4 — Tests golden (hecho)
+
+- `tests/test_fit.py`: tempo octave-aware, on-target supera a off-target,
+  orden de `rank_candidates`.
+- `tests/test_golden.py`: invariante de rejilla del bridge (un break sin swing
+  cae exacto en la rejilla de slices) y end-to-end `generate -> analyze -> fit
+  -> select` que rankea y elige un candidato.
+
+```
+uv run pytest -q  ->  31 passed
+```
+
+## Estado final de la ronda
+
+Fases 0-4 completas. Pipeline con render fiel a Strudel, generador rítmico,
+normalización LUFS, scoring objetivo y auto-selección, todo cubierto por tests.
+
 ## Siguiente
 
-Fase 3 (score objetivo análisis-vs-intent y auto-selección de los mejores
-candidatos) y adaptador de intent vía Claude.
+Adaptador de intent vía Claude y, solo después, evaluar UI.
