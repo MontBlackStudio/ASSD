@@ -1,0 +1,14 @@
+{
+  "name": "assd-strudel-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Headless Strudel evaluator for ASSD: code -> real event timeline JSON.",
+  "type": "module",
+  "main": "strudel_eval.mjs",
+  "license": "ISC",
+  "dependencies": {
+    "@strudel/core": "1.1.0",
+    "@strudel/mini": "1.1.0",
+    "@strudel/transpiler": "1.1.0"
+  }
+}

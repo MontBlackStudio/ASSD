@@ -8,7 +8,7 @@ from pathlib import Path
 from assd.intent.schema import Intent
 from assd.render.base import RenderPrerequisiteError, RenderResult
 from assd.render.events import build_superdirt_events, write_event_manifest
-from assd.render.postprocess import normalize_peak
+from assd.render.postprocess import normalize_loudness
 from assd.render.smoke import SuperDirtSmokeError, run_superdirt_render
 
 
@@ -63,10 +63,10 @@ class SuperDirtRenderEngine:
         write_event_manifest(manifest_path, intent, events, variant_index)
         seconds = _duration_seconds(intent) + 1.0
         try:
-            result = run_superdirt_render(out, events=events, seconds=seconds)
+            result = run_superdirt_render(out, events=events, seconds=seconds, bpm=intent.bpm)
         except SuperDirtSmokeError as exc:
             raise RenderPrerequisiteError(str(exc)) from exc
-        normalization = normalize_peak(result.wav_path, target_peak=0.9)
+        normalization = normalize_loudness(result.wav_path)
         return RenderResult(
             wav_path=result.wav_path,
             engine=self.name,

@@ -5,7 +5,7 @@ import soundfile as sf
 
 from assd.intent.expand import expand_mock
 from assd.render.events import build_superdirt_events, event_manifest, write_event_manifest
-from assd.render.postprocess import normalize_peak
+from assd.render.postprocess import normalize_loudness
 from assd.render.smoke import SmokeResult
 from assd.render.superdirt import SuperDirtRenderEngine
 
@@ -41,17 +41,23 @@ def test_candidate_variants_have_distinct_break_source_or_timing_profile():
     assert len(set(signatures)) == 3
 
 
-def test_normalize_peak_raises_quiet_audio_to_target(tmp_path):
-    wav = tmp_path / "quiet.wav"
-    data = np.ones((48000, 2), dtype=np.float32) * 0.01
-    sf.write(wav, data, 48000)
+def _quiet_sine(seconds: float = 2.0, sr: int = 48000, amp: float = 0.08) -> np.ndarray:
+    t = np.linspace(0, seconds, int(sr * seconds), endpoint=False)
+    tone = (amp * np.sin(2 * np.pi * 220.0 * t)).astype(np.float32)
+    return np.stack([tone, tone], axis=1)
 
-    details = normalize_peak(wav, target_peak=0.35)
+
+def test_normalize_loudness_raises_quiet_audio_toward_target(tmp_path):
+    wav = tmp_path / "quiet.wav"
+    sf.write(wav, _quiet_sine(), 48000)
+
+    details = normalize_loudness(wav, target_lufs=-14.0)
     normalized, _ = sf.read(wav)
 
     assert details["applied"] is True
-    assert 0.34 <= float(np.max(np.abs(normalized))) <= 0.36
-    assert details["gain_multiplier"] > 10
+    assert details["gain_db"] > 0
+    # Loudness target must never push the true peak over the ceiling.
+    assert float(np.max(np.abs(normalized))) <= 0.891 + 1e-3
 
 
 def test_superdirt_engine_writes_event_manifest_and_normalizes(monkeypatch, tmp_path):
@@ -60,9 +66,8 @@ def test_superdirt_engine_writes_event_manifest_and_normalizes(monkeypatch, tmp_
     def fake_assert_ready(self):
         return None
 
-    def fake_run_superdirt_render(out_path, events, seconds, port=57120):
-        data = np.ones((48000, 2), dtype=np.float32) * 0.01
-        sf.write(out_path, data, 48000)
+    def fake_run_superdirt_render(out_path, events, seconds, bpm=135.0, port=57120):
+        sf.write(out_path, _quiet_sine(), 48000)
         return SmokeResult(out_path, "fake", seconds, jack_started=False)
 
     monkeypatch.setattr(SuperDirtRenderEngine, "assert_ready", fake_assert_ready)
@@ -76,4 +81,4 @@ def test_superdirt_engine_writes_event_manifest_and_normalizes(monkeypatch, tmp_
     assert manifest_path.exists()
     assert result.details["event_manifest_path"] == str(manifest_path)
     assert result.details["normalization"]["applied"] is True
-    assert 0.89 <= float(np.max(np.abs(normalized))) <= 0.91
+    assert float(np.max(np.abs(normalized))) <= 0.891 + 1e-3

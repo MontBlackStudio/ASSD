@@ -5,3 +5,4 @@ __pycache__/
 data/assd.sqlite
 data/renders/
 failed_expansions/
+bridge/node_modules/

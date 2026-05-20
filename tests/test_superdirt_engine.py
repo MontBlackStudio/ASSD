@@ -13,8 +13,9 @@ def test_superdirt_engine_renders_candidate_through_event_sequence(monkeypatch, 
     def fake_assert_ready(self):
         captured["ready"] = True
 
-    def fake_run_superdirt_render(out_path, events, seconds, port=57120):
+    def fake_run_superdirt_render(out_path, events, seconds, bpm=135.0, port=57120):
         captured["out_path"] = out_path
+        captured["bpm"] = bpm
         captured["events"] = events
         captured["seconds"] = seconds
         data = np.ones((48000, 2), dtype=np.float32) * 0.02

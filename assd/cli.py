@@ -13,8 +13,10 @@ from assd.generation.strudel_generator import generate_candidate, validate_code
 from assd.render.base import RenderPrerequisiteError
 from assd.render.placeholder_engine import PlaceholderRenderEngine
 from assd.render.superdirt import SuperDirtRenderEngine
+from assd.render.strudel_bridge import StrudelBridgeRenderEngine
 from assd.render.smoke import SuperDirtSmokeError, run_superdirt_smoke
 from assd.analysis.metrics import write_analysis
+from assd.analysis.fit import score_fit, rank_candidates
 from assd.dashboard import serve_dashboard
 
 app = typer.Typer(help="ASSD local loop/sample machine")
@@ -73,7 +75,9 @@ def _get_render_engine(engine: str):
         return PlaceholderRenderEngine()
     if engine == "superdirt":
         return SuperDirtRenderEngine()
-    raise typer.BadParameter("engine must be placeholder or superdirt")
+    if engine == "strudel":
+        return StrudelBridgeRenderEngine()
+    raise typer.BadParameter("engine must be placeholder, superdirt, or strudel")
 
 @app.command("dashboard")
 def dashboard(
@@ -143,7 +147,7 @@ def generate(
     variants: int = 3,
     render: bool = False,
     analyze: bool = False,
-    engine: Literal["placeholder", "superdirt"] = "placeholder",
+    engine: Literal["placeholder", "superdirt", "strudel"] = "placeholder",
 ):
     db.init_db()
     intent=expand_mock(prompt, variants=variants)
@@ -175,9 +179,17 @@ def generate(
             if analyze:
                 apath=write_analysis(result.wav_path)
                 analysis=json.loads(apath.read_text())
+                analysis['fit']=score_fit(intent, analysis)
+                apath.write_text(json.dumps(analysis, indent=2))
                 _update_candidate(cid, analysis_json=json.dumps(analysis), status='analyzed')
                 item['analysis_path']=str(apath)
+                item['fit']=analysis['fit']
         manifest['candidates'].append(item)
+    scored=[(c['variant_index'], c['fit']) for c in manifest['candidates'] if 'fit' in c]
+    if scored:
+        ranking=rank_candidates(scored)
+        manifest['ranking']=[idx for idx,_ in ranking]
+        manifest['selected']=ranking[0][0]
     (gdir/'manifest.json').write_text(json.dumps(manifest,indent=2))
     typer.echo(json.dumps(manifest,indent=2))
 
@@ -185,7 +197,7 @@ def generate(
 def render(
     generation_id: str,
     candidate: int | None = None,
-    engine: Literal["placeholder", "superdirt"] = "placeholder",
+    engine: Literal["placeholder", "superdirt", "strudel"] = "placeholder",
 ):
     db.init_db(); gdir=_generation_dir(generation_id)
     intent=Intent.model_validate_json((gdir/'intent.json').read_text())
@@ -207,14 +219,39 @@ def render(
 @app.command()
 def analyze(generation_id: str, candidate: int | None = None):
     db.init_db(); gdir=_generation_dir(generation_id)
+    intent=Intent.model_validate_json((gdir/'intent.json').read_text())
     wavs=[gdir/f'candidate_{candidate:02d}.wav'] if candidate else sorted(gdir.glob('candidate_*.wav'))
     for wav in wavs:
-        apath=write_analysis(wav)
+        write_analysis(wav)
+        apath=wav.with_suffix('.analysis.json')
         idx=int(wav.stem.split('_')[1])
-        analysis=apath.read_text()
+        analysis=json.loads(apath.read_text())
+        analysis['fit']=score_fit(intent, analysis)
+        apath.write_text(json.dumps(analysis, indent=2))
         with db.connect() as con:
-            con.execute("UPDATE candidates SET analysis_json=?, status='analyzed' WHERE generation_id=? AND variant_index=?",(analysis,generation_id,idx))
+            con.execute("UPDATE candidates SET analysis_json=?, status='analyzed' WHERE generation_id=? AND variant_index=?",(json.dumps(analysis),generation_id,idx))
         typer.echo(str(apath))
+
+@app.command()
+def select(generation_id: str, top: int = 1):
+    """Rank a generation's candidates by objective fit-to-intent and show the best."""
+    db.init_db()
+    with db.connect() as con:
+        rows=con.execute("SELECT variant_index,analysis_json FROM candidates WHERE generation_id=? AND analysis_json IS NOT NULL ORDER BY variant_index",(generation_id,)).fetchall()
+    scored=[]
+    for idx,analysis in rows:
+        data=json.loads(analysis)
+        fit=data.get('fit')
+        if fit is None:
+            continue
+        scored.append((idx, fit))
+    if not scored:
+        raise typer.BadParameter(f"no analyzed candidates with fit for {generation_id}. Run analyze first.")
+    ranking=rank_candidates(scored)
+    for rank,(idx,fit) in enumerate(ranking[:top], start=1):
+        dims=", ".join(f"{k}:{v}" for k,v in fit['dimensions'].items())
+        flag="on-target" if fit['on_target'] else "off-target"
+        typer.echo(f"#{rank} candidate {idx} | fit={fit['overall']} [{flag}] | {dims}")
 
 @app.command()
 def review(generation_id: str):
@@ -226,6 +263,9 @@ def review(generation_id: str):
         if analysis:
             data=json.loads(analysis)
             typer.echo(f"  bpm={data.get('estimated_bpm')} lufs={data.get('lufs')} sub={data.get('sub_energy_ratio')} harsh={data.get('harshness_proxy')}")
+            fit=data.get('fit')
+            if fit:
+                typer.echo(f"  fit={fit['overall']} {'on-target' if fit['on_target'] else 'off-target'}")
 
 @app.command()
 def rate(generation_id: str, candidate: int, rating: str, reason: str = ""):
