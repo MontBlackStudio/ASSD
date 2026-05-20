@@ -15,6 +15,7 @@ from assd.render.placeholder_engine import PlaceholderRenderEngine
 from assd.render.superdirt import SuperDirtRenderEngine
 from assd.render.smoke import SuperDirtSmokeError, run_superdirt_smoke
 from assd.analysis.metrics import write_analysis
+from assd.dashboard import serve_dashboard
 
 app = typer.Typer(help="ASSD local loop/sample machine")
 db_app = typer.Typer(help="Database commands")
@@ -73,6 +74,15 @@ def _get_render_engine(engine: str):
     if engine == "superdirt":
         return SuperDirtRenderEngine()
     raise typer.BadParameter("engine must be placeholder or superdirt")
+
+@app.command("dashboard")
+def dashboard(
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    open_browser: bool = True,
+):
+    """Run the tiny local web dashboard for generations, candidates, WAVs, and ratings."""
+    serve_dashboard(host=host, port=port, open_browser=open_browser)
 
 @app.command("render-doctor")
 def render_doctor():

@@ -16,6 +16,7 @@ uv sync --dev
 uv run assd db init
 uv run assd expand "Sector 212 dark jungle transmission, chopped amen, submerged acid, 162 bpm, no festival energy"
 uv run assd generate "Sector 212 dark jungle transmission, chopped amen, submerged acid, 162 bpm, no festival energy" --variants 3 --render --analyze
+uv run assd dashboard
 uv run pytest -q
 ```
 
@@ -51,6 +52,14 @@ Inspect candidate event manifests:
 ```bash
 uv run assd inspect-events <generation_id>
 ```
+
+Open the mini local dashboard:
+
+```bash
+uv run assd dashboard
+```
+
+It serves the latest generations, candidates, analysis metrics, ratings, Strudel snippets, and local WAV players at `http://127.0.0.1:8765`.
 
 `inspect-events` prints event counts, sample usage, and recipe weights from `candidate_XX.events.json`.
 
